@@ -42,6 +42,15 @@ jobs:
               echo "::error::Alias set in KINGSIDE_KEY_ALIAS was not found in the keystore (expected: kingside)."
               exit 1
             fi
+            if ! keytool -certreq -keystore "$KS" -storepass "$STORE_PW" -alias "$ALIAS" -keypass "$KEY_PW" -file /dev/null >/dev/null 2>&1; then
+              if keytool -certreq -keystore "$KS" -storepass "$STORE_PW" -alias "$ALIAS" -keypass "$STORE_PW" -file /dev/null >/dev/null 2>&1; then
+                echo "::warning::KINGSIDE_KEY_PASSWORD is wrong; using the keystore password for the key (they are the same for Kingside). Fix or delete that secret."
+                KEY_PW="$STORE_PW"
+              else
+                echo "::error::KINGSIDE_KEY_PASSWORD does not unlock key '$ALIAS'."
+                exit 1
+              fi
+            fi
           else
             echo "::warning::KINGSIDE_KEYSTORE_B64 secret not set - signing with a throwaway CI key (APK will not update an installed release build)"
             STORE_PW=ci-throwaway; KEY_PW=ci-throwaway; ALIAS=kingside
