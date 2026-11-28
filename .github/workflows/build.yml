@@ -19,9 +19,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests (rules / perft / engine)
         run: ./gradlew :app:testDebugUnitTest --tests '*ChessRulesTest*'
-      - name: Decode keystore
-        if: ${{ secrets.KINGSIDE_KEYSTORE_B64 != '' }}
-        run: echo "${{ secrets.KINGSIDE_KEYSTORE_B64 }}" | base64 -d > $RUNNER_TEMP/kingside.jks
+      - name: Decode keystore (optional)
+        env:
+          KEYSTORE_B64: ${{ secrets.KINGSIDE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kingside.jks"; else
+            echo "No keystore secret - signing with a throwaway debug key"
+            mkdir -p ~/.android
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
       - name: Build release APKs
         env:
           KINGSIDE_KEYSTORE: ${{ runner.temp }}/kingside.jks
