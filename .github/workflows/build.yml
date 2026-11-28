@@ -22,20 +22,39 @@ jobs:
       - name: Prepare signing key
         env:
           KEYSTORE_B64: ${{ secrets.KINGSIDE_KEYSTORE_B64 }}
+          RAW_STORE_PW: ${{ secrets.KINGSIDE_KEYSTORE_PASSWORD }}
+          RAW_KEY_PW: ${{ secrets.KINGSIDE_KEY_PASSWORD }}
+          RAW_ALIAS: ${{ secrets.KINGSIDE_KEY_ALIAS }}
         run: |
+          KS="$RUNNER_TEMP/release.jks"
+          trim() { printf '%s' "$1" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'; }
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kingside.jks"
+            printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$KS"
+            STORE_PW=$(trim "$RAW_STORE_PW"); KEY_PW=$(trim "$RAW_KEY_PW"); ALIAS=$(trim "$RAW_ALIAS")
+            [ -z "$KEY_PW" ] && KEY_PW="$STORE_PW"
+            [ -z "$ALIAS" ] && ALIAS=kingside
+            echo "::add-mask::$STORE_PW"; echo "::add-mask::$KEY_PW"
+            if ! keytool -list -keystore "$KS" -storepass "$STORE_PW" >/dev/null 2>&1; then
+              echo "::error::KINGSIDE_KEYSTORE_PASSWORD does not open the keystore in KINGSIDE_KEYSTORE_B64. Re-enter the password secret (copy it exactly from kingside-keystore-password.txt)."
+              exit 1
+            fi
+            if ! keytool -list -keystore "$KS" -storepass "$STORE_PW" -alias "$ALIAS" >/dev/null 2>&1; then
+              echo "::error::Alias set in KINGSIDE_KEY_ALIAS was not found in the keystore (expected: kingside)."
+              exit 1
+            fi
           else
             echo "::warning::KINGSIDE_KEYSTORE_B64 secret not set - signing with a throwaway CI key (APK will not update an installed release build)"
-            keytool -genkeypair -keystore "$RUNNER_TEMP/kingside.jks" -storepass ci-throwaway -keypass ci-throwaway \
-              -alias kingside -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Kingside CI,O=Mesflit,C=TR"
+            STORE_PW=ci-throwaway; KEY_PW=ci-throwaway; ALIAS=kingside
+            keytool -genkeypair -keystore "$KS" -storepass "$STORE_PW" -keypass "$KEY_PW" \
+              -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Kingside CI,O=Mesflit,C=TR"
           fi
+          {
+            echo "KINGSIDE_KEYSTORE=$KS"
+            echo "KINGSIDE_KEYSTORE_PASSWORD=$STORE_PW"
+            echo "KINGSIDE_KEY_PASSWORD=$KEY_PW"
+            echo "KINGSIDE_KEY_ALIAS=$ALIAS"
+          } >> "$GITHUB_ENV"
       - name: Build release APKs
-        env:
-          KINGSIDE_KEYSTORE: ${{ runner.temp }}/kingside.jks
-          KINGSIDE_KEYSTORE_PASSWORD: ${{ secrets.KINGSIDE_KEYSTORE_PASSWORD || 'ci-throwaway' }}
-          KINGSIDE_KEY_ALIAS: ${{ secrets.KINGSIDE_KEY_ALIAS || 'kingside' }}
-          KINGSIDE_KEY_PASSWORD: ${{ secrets.KINGSIDE_KEY_PASSWORD || 'ci-throwaway' }}
         run: ./gradlew :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
