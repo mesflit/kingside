@@ -1,0 +1,40 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests (rules / perft / engine)
+        run: ./gradlew :app:testDebugUnitTest --tests '*ChessRulesTest*'
+      - name: Decode keystore
+        if: ${{ secrets.KINGSIDE_KEYSTORE_B64 != '' }}
+        run: echo "${{ secrets.KINGSIDE_KEYSTORE_B64 }}" | base64 -d > $RUNNER_TEMP/kingside.jks
+      - name: Build release APKs
+        env:
+          KINGSIDE_KEYSTORE: ${{ runner.temp }}/kingside.jks
+          KINGSIDE_KEYSTORE_PASSWORD: ${{ secrets.KINGSIDE_KEYSTORE_PASSWORD }}
+          KINGSIDE_KEY_ALIAS: ${{ secrets.KINGSIDE_KEY_ALIAS }}
+          KINGSIDE_KEY_PASSWORD: ${{ secrets.KINGSIDE_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingside-apks
+          path: app/build/outputs/apk/release/*.apk
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/release/*.apk
