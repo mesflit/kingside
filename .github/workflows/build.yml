@@ -39,8 +39,14 @@ jobs:
               exit 1
             fi
             if ! keytool -list -keystore "$KS" -storepass "$STORE_PW" -alias "$ALIAS" >/dev/null 2>&1; then
-              echo "::error::Alias set in KINGSIDE_KEY_ALIAS was not found in the keystore (expected: kingside)."
-              exit 1
+              ONLY=$(keytool -list -keystore "$KS" -storepass "$STORE_PW" 2>/dev/null | grep -E "PrivateKeyEntry" | cut -d, -f1)
+              if [ "$(printf '%s\n' "$ONLY" | grep -c .)" = "1" ]; then
+                echo "::warning::KINGSIDE_KEY_ALIAS does not match the keystore; using its only key instead. Set KINGSIDE_KEY_ALIAS to the key's alias (kingside) or delete that secret."
+                ALIAS="$ONLY"
+              else
+                echo "::error::KINGSIDE_KEY_ALIAS was not found in the keystore."
+                exit 1
+              fi
             fi
             # PKCS12 keystores (keytool default) use the store password for keys as well,
             # so a separate KINGSIDE_KEY_PASSWORD can only cause mismatches.
